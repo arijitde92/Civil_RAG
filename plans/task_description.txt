@@ -1,0 +1,19 @@
+The task:
+
+Build a small RAG pipeline over a set of real construction documents, with a fine-tuning component. We're attaching a corpus of Indian construction material: engineering standards, a schedule of rates, contracts, arbitration judgments, and some Hindi documents (both selectable-text and image-only scans).
+
+It is available in "corpus" directory.
+
+You don't need to use everything. Pick 2 to 3 documents of different types, for example one born-digital English standard, one table-heavy document, and one Hindi or scanned file, and build:
+
+1. A RAG pipeline over your chosen documents that answers questions with citations back to the source.
+2. A fine-tuning element. The choice is yours. It could be a small fine-tuned or adapted model, a trained classifier or extractor, or something similar that fits what you've built. We're interested in your reasoning as much as the result.
+
+We are genuinely not expecting anything elaborate. A focused, working solution that shows how you think is exactly right. Please treat it as roughly a day of work, not more.
+
+A few practical notes
+
+- Use whatever tools, models, and frameworks you like, including AI coding assistants. That's how we work too.
+- On models: free and open-source or self-hosted models are completely fine, and there's no expectation of paid APIs. Use whatever you're comfortable with.
+- Share the solution however suits you (a repo, a zip, whatever is easiest).
+- Please include a file that tells us how to run it: setup steps and how to ask it a question.

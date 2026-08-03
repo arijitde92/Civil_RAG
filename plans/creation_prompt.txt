@@ -1,0 +1,46 @@
+Based on the task description in "" create a plan to design the system. It should not be production grade. It should be a simple prototype yet robust. Below are my choices for specific functions - 
+
+Document Selection - 
+Selecting two images (corpus/page-images/diagram_IS13920-fig8-column-shear-force.png and corpus/page-images/hindi-scan_RajasthanPWD-tender-page1.jpg), the table image is already present in "SP16-1980_design-aids-RC_dense-tables_EN.pdf".
+Selecting one document of each type - 
+1. English Selectable Text - CPWD-GCC-2020_construction-contract_EN_selectable-text.pdf
+2. English Image Only Scan - IS13920-1993_ductile-detailing_EN_image-only-scan.pdf
+3. Hindi Selectable Text - PMGSY-III-summary_HINDI_selectable-text.pdf
+4. Hindi Image Only Scan - PMGSY-III-guidelines_HINDI_image-only-scan.pdf
+5. Dense Table Image Only Scan Good Quality - RHB-BSR-2024_schedule-of-rates_EN.pdf
+6. Dense Table Image Only Scan Poor Quality - SP16-1980_design-aids-RC_dense-tables_EN.pdf
+
+Design choices - 
+VectorDB - LanceDB: local, hybrid search, stores index in disk. FAISS local, no hybrid search. ChromaDB stores index in RAM, possibility of memory overflow, Weaviate, Qdrant needs docker, Pinecone Paid
+
+Embedding - https://huggingface.co/AkshitaS/bhasha-embed-v0, Since it can understand hindi, romanized hindi and also english. Perfect for this usecase.
+
+Document Parsing - Docling: good for unstructed data extraction, images and tables. Found to be better than "unstructured" package.
+OCR - PaddleOCR PP-StructureV3 with the multilingual recognition model: locally runnable, hindi extraction available. Other options: Google Cloud Vision API, Microsoft Azure AI vision: paid, TesseractOCR: Not good for Hindi, LLamaOCR: Local but Resource heavy as it used VLMs.
+
+Image Understanding - Gemini Flash to create captions and information about the image.
+But should not be used for all images.
+First check using PaddleOCR (PP-DocLayout-L) whether the layout is image, figure or something else. If it is image or figure then only pass it to gemini flash.
+
+Framework - LangGraph, since retries and looping is there after retreival.
+Evaluation - Use Ragas, check metrics like recall@k, precesion@k, answer relevancy, faithfullness. Tell me what to do to create the golden dataset. I need at least 50 data.
+
+Backend - FastAPI (Industry standard)
+Frontend - Chainlit: Optimized for Chatbots and python development. React would need seperate npm and node setup. Streamlit is not session and state friendly.
+
+I also intend to train a small language model classifier for query intent classification. This should be able to classify an user query among "related", "not related" and "prompt injection".
+If the query is not "related" category, the system should tell the user in chat interface that "Sorry, this request cannot be fulfilled as it is out of scope".
+Select the best model for this task. Also create a the dataset of queries with proper labels on which to train and test this classifier. The queries should also vary among Hindi, English, Romanized Hindi and a mix of any two or all three languages.
+
+I also need a language detector so that the system responds in the last received user query language. My plan for this pipeline is given in plans/language_detection_plan.txt
+But the output should be bounded in Hindi, English, Romanized Hindi and any combination of these three. It should not output in any other language.
+
+Use hybrid search and rerankers in retrieval.
+
+Always cite the document chunk in the chat response.
+
+Create guardrails as mentioned in plans/guardrails.txt. For Groundedness Verification and Relevancy Verification use another LLM.
+
+Agent memory - Only the current conversation memory is enough so that LLMs get the context of previous messages in the current chat. But should be summarized after 4000 tokens.
+
+For every tool or framework used, Always refer to the original documentation in the internet for its usage.

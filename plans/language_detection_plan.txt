@@ -1,0 +1,17 @@
+Language Detection Plan
+
+Detect Script
+If the query contains Devanagari Unicode characters (\u0900-\u097F), mark it as Hindi or Mixed (if English words are also present).
+
+Language Detection For Latin-script queries - use FastText Language Identification to detect the primary language.
+
+Hinglish Detection
+If FastText predicts English but the query contains common Romanized Hindi words (e.g., hai, kya, ka, ki, kitna, kaise, nahi), classify it as Hinglish.
+
+Mixed Language Detection
+If both Devanagari and English tokens are present, classify it as Mixed (Hindi + English).
+
+Response Language
+Use the detected language to decide the response language.
+
+Since bhasha-embed-v0 is multilingual, no translation is required for retrieval; the same embedding model handles English, Hindi, Hinglish, and mixed-language queries.

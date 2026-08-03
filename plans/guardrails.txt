@@ -1,0 +1,28 @@
+Guardrails
+Input Validation (Done by query intent classifier)
+Reject empty, malformed, or excessively long queries. (All categorized as "not related" by query intent classifier)
+Detect and block common prompt injection attempts (e.g., "ignore previous instructions"). (All categorized as "prompt injection" by query intent classifier)
+
+Retrieval Confidence
+Retrieve top-k chunks and rerank them using a cross-encoder.
+Compute a confidence score based on reranker score, embedding similarity, and metadata consistency (chunks should appear from similar or same documents)
+If confidence is below a threshold, rewrite the query (see plans/query_expansion.txt) and perform one additional retrieval.
+
+Grounded Generation
+The LLM is instructed to answer only from the retrieved context.
+If sufficient evidence is unavailable, it responds that the information could not be found instead of generating unsupported content. It should never fabricate data.
+
+Citation Enforcement
+Every factual statement must be supported with document name and page number.
+Responses without supporting citations are not returned.
+
+Groundedness Verification
+After generation, verify that all claims are supported by the retrieved context.
+If unsupported claims are detected, return a fallback response indicating insufficient evidence.
+The citations should also be correct, any malformed or imaginary citation will not be allowed. The LLM should again create proper citations.
+
+Relevancy Verification
+The final answer should be relevant to the given user query (and conversation history).
+
+Confidence Indicator
+Each response includes a confidence level (High/Medium/Low) based on retrieval quality and groundedness verification.

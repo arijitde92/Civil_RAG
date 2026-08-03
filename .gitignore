@@ -1,0 +1,28 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.venv*/
+envs/ocr/.venv/
+
+# Secrets — never commit live keys
+.env
+
+# Large regenerable intermediates (chunks.jsonl, lancedb/, datasets/, eval/ ARE committed)
+data/ocr_out/
+models/
+
+# Model/tool caches
+.cache/
+*.lance.tmp
+.chainlit/
+.files/
+
+.venv/
+.vscode/

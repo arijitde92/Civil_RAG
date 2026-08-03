@@ -1,0 +1,18 @@
+Query Expansion Plan
+
+Initial Retrieval
+Retrieve the top-k chunks using the original user query.
+Confidence Check
+Evaluate retrieval confidence using reranker scores and embedding similarity.
+If confidence is above the threshold, proceed to answer generation.
+Query Expansion
+If confidence is low, use an LLM (or a rule-based approach) to rewrite the query by:
+Expanding abbreviations (e.g., PCC → Plain Cement Concrete)
+Adding construction-specific synonyms (e.g., cement → OPC cement)
+Correcting spelling mistakes
+Converting Hinglish to standard Hindi/English where appropriate
+Making implicit intent explicit (e.g., "M25 rate" → "Schedule of rates for M25 concrete")
+Second Retrieval
+Retrieve documents using the expanded query and rerank the results.
+Answer Generation
+Generate the final answer only if retrieval confidence improves; otherwise, return a response indicating insufficient evidence in the indexed documents.

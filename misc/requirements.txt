@@ -1,0 +1,10 @@
+# Install with: uv pip install -r misc/requirements.txt
+docling
+easyocr
+faiss-cpu
+numpy
+openai
+python-dotenv
+sentence-transformers
+torch
+transformers
