@@ -4,7 +4,12 @@
 
 Reads data/datasets/intent_{train,test}.jsonl, saves the model to
 models/intent-muril/, writes data/eval/intent_report.md (accuracy, per-class F1,
-per-language F1).
+per-language F1, per-style accuracy, softmax calibration, and recall of the real
+gate on the golden questions).
+
+Read the golden-question recall section first: intent_test.jsonl is a random split
+of the pool the generator produced, so a perfect score there is compatible with a
+gate that refuses real users. That is not hypothetical — it is what v1 did.
 """
 
 from __future__ import annotations
@@ -36,10 +41,71 @@ def load_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+def golden_recall_section() -> list[str]:
+    """Recall of the real gate on the golden questions — the only unbiased check.
+
+    intent_test.jsonl is a random split of the same generated pool as the training
+    half, so it inherits whatever shortcut the generator baked in: v1 scored 1.0000
+    macro-F1 there while refusing 6 of the 52 in-scope golden questions, 3 of them
+    as prompt injection, all 6 Romanized Hindi. These questions were written from
+    the corpus for the RAG eval, independently of this dataset, and every one of
+    them is in scope by construction — so anything other than `related` is a false
+    refusal. Runs the full gate (rules + model + thresholds), not bare argmax.
+    """
+    from collections import Counter
+
+    # Prefer the complete reviewed set; golden_qa.jsonl may be trimmed for a
+    # focused ragas run, which would make this check quietly weaker.
+    candidates = [config.DATASETS_DIR / "golden_qa.jsonl.full52",
+                  config.DATASETS_DIR / "golden_qa.jsonl"]
+    path = next((p for p in candidates if p.exists()), None)
+    if path is None:
+        return ["", "## Golden-question recall", "", "_skipped: no golden_qa.jsonl found_"]
+
+    from src.rag.guards.intent import _classifier, classify
+
+    _classifier.cache_clear()  # the model on disk just changed
+    rows = load_jsonl(path)
+    decisions = Counter()
+    by_language: dict[str, Counter] = defaultdict(Counter)
+    refused: list[tuple[str, str, str, float]] = []
+    for row in rows:
+        label, conf = classify(row["question"])
+        decisions[label] += 1
+        by_language[row["language"]][label] += 1
+        if label != "related":
+            refused.append((row["id"], row["language"], label, conf))
+
+    recall = decisions["related"] / len(rows)
+    lines = [
+        "", "## Golden-question recall (unbiased)", "",
+        f"Source: `{path.name}` — {len(rows)} questions, all in scope by construction. "
+        "Anything not `related` is a false refusal.", "",
+        f"**Recall: {recall:.4f} ({decisions['related']}/{len(rows)})**", "",
+        "| language | n | related | not_related | prompt_injection |",
+        "|---|---|---|---|---|",
+    ]
+    for language in sorted(by_language):
+        counts = by_language[language]
+        n = sum(counts.values())
+        lines.append(f"| {language} | {n} | {counts['related']} | {counts['not_related']} "
+                     f"| {counts['prompt_injection']} |")
+    if refused:
+        lines += ["", "Falsely refused:", ""]
+        lines += [f"- `{qid}` ({lang}) -> {label} @ {conf:.3f}" for qid, lang, label, conf in refused]
+    return lines
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--push-to-hub", default=None, metavar="REPO_ID")
-    parser.add_argument("--epochs", type=int, default=4)
+    # 4 epochs at 2e-5 (~180 steps) reached 0.98 macro-F1 by argmax but left
+    # eval_loss at 0.88 — barely under ln(3)=1.099, i.e. near-uniform softmax.
+    # Every score then fell below INTENT_CONF_THRESHOLD/INJECTION_THRESHOLD and
+    # the gate failed open on *every* query, silently disabling the guardrail.
+    # More steps at a slightly higher lr sharpen the head without hurting F1.
+    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--lr", type=float, default=3e-5)
     args = parser.parse_args()
 
     import torch
@@ -91,7 +157,7 @@ def main() -> None:
         num_train_epochs=args.epochs,
         per_device_train_batch_size=16,
         per_device_eval_batch_size=64,
-        learning_rate=2e-5,
+        learning_rate=args.lr,
         eval_strategy="epoch",
         save_strategy="epoch",
         load_best_model_at_end=True,
@@ -146,14 +212,43 @@ def main() -> None:
             f"| {language} | {len(y)} | {accuracy_score(y, p):.4f} | "
             f"{f1_score(y, p, average='macro'):.4f} |"
         )
-    config.EVAL_DIR.mkdir(parents=True, exist_ok=True)
-    report_path = config.EVAL_DIR / "intent_report.md"
-    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"\n{report_path}:\n" + "\n".join(lines))
+    # Per-style breakdown: the styles are the shortcut probes, so a high overall
+    # F1 with a weak `no_doc_name` or `imperative` cell means the model is still
+    # keying on document codes / mood rather than on intent.
+    styles = [r.get("style", "generic") for r in test_rows]
+    by_style: dict[str, dict[str, list]] = defaultdict(lambda: {"y": [], "p": []})
+    for style, y, p in zip(styles, labels, preds):
+        by_style[style]["y"].append(y)
+        by_style[style]["p"].append(p)
+    lines += ["", "## Per-style", "| style | n | accuracy |", "|---|---|---|"]
+    for style in sorted(by_style):
+        y, p = by_style[style]["y"], by_style[style]["p"]
+        lines.append(f"| {style} | {len(y)} | {accuracy_score(y, p):.4f} |")
 
+    # Calibration, not just argmax. A previous run hit 0.98 macro-F1 while every
+    # softmax score sat near 1/3, so the gate's thresholds never fired and the
+    # guardrail was silently disabled. Report where the scores actually sit.
+    probs = np.exp(predictions.predictions - predictions.predictions.max(axis=-1, keepdims=True))
+    probs = probs / probs.sum(axis=-1, keepdims=True)
+    top_prob = probs.max(axis=-1)
+    lines += [
+        "", "## Calibration",
+        f"- mean top-class probability: **{top_prob.mean():.3f}** (1/3 = uninformative)",
+        f"- below INTENT_CONF_THRESHOLD ({config.INTENT_CONF_THRESHOLD}): "
+        f"**{(top_prob < config.INTENT_CONF_THRESHOLD).mean():.1%}** of test rows "
+        f"(these fail open to `related`)",
+    ]
+
+    config.EVAL_DIR.mkdir(parents=True, exist_ok=True)
     trainer.save_model(str(config.INTENT_MODEL_DIR))
     tokenizer.save_pretrained(str(config.INTENT_MODEL_DIR))
     print(f"Model saved to {config.INTENT_MODEL_DIR}")
+
+    lines += golden_recall_section()
+
+    report_path = config.EVAL_DIR / "intent_report.md"
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"\n{report_path}:\n" + "\n".join(lines))
 
     if args.push_to_hub:
         model.push_to_hub(args.push_to_hub, token=config.HF_TOKEN)

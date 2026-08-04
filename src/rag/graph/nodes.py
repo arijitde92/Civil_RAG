@@ -50,7 +50,12 @@ def route_intent(state: RAGState) -> str:
 def refuse(state: RAGState) -> dict:
     return {
         "final_answer": config.REFUSAL_MESSAGE,
-        "confidence_badge": "High",
+        # The badge means "how well grounded is this answer", so it is meaningless
+        # on a path that retrieved nothing. It used to read "High", which rendered
+        # a confident-looking refusal in the UI and made an intent-gate false
+        # positive (a real question wrongly refused) look like a deliberate,
+        # well-founded decision in both the UI and the eval logs.
+        "confidence_badge": "N/A",
         "sources": [],
         "messages": [AIMessage(content=config.REFUSAL_MESSAGE)],
     }

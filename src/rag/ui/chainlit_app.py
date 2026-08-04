@@ -25,7 +25,9 @@ async def on_chat_start() -> None:
 
 
 def _format_final(answer: str, badge: str, sources: list[dict]) -> str:
-    parts = [answer, f"\n\n**Confidence:** {BADGE_ICONS.get(badge, '')} {badge}"]
+    parts = [answer]
+    if badge and badge != "N/A":  # refusals have nothing to be confident about
+        parts.append(f"\n\n**Confidence:** {BADGE_ICONS.get(badge, '')} {badge}")
     if sources:
         lines = [
             f"- {s['doc_name']}, p. {s['page_no']}"

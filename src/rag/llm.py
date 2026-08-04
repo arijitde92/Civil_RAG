@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import re
 
-from langchain_core.runnables import Runnable
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_openai import ChatOpenAI
 from openai import OpenAI
 
@@ -30,10 +31,33 @@ from src.rag import config
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", flags=re.DOTALL)
 
+# Qwen3 soft switch. Measured against the HF Inference Providers router: the
+# provider ignores extra_body.chat_template_kwargs.enable_thinking and reasons
+# anyway, but *hides* the reasoning instead of emitting <think> blocks — so
+# strip_thinking() cannot help and the tokens still count against max_tokens.
+# A 500-token verify call came back finish_reason="length" with empty content,
+# which silently degraded llm_verify() to its permissive default. "/no_think"
+# in the system message actually suppresses it (74 -> 7 tokens on a trivial
+# prompt). Harmless no-op if a provider already honors enable_thinking.
+_NO_THINK = "/no_think"
+
 
 def strip_thinking(text: str) -> str:
     """Remove any <think>...</think> block a provider may emit despite enable_thinking=False."""
     return _THINK_BLOCK.sub("", text or "").strip()
+
+
+def _inject_no_think(payload):
+    """Prepend the Qwen3 /no_think switch without mutating the caller's messages."""
+    if isinstance(payload, str):
+        return [SystemMessage(content=_NO_THINK), HumanMessage(content=payload)]
+    if isinstance(payload, list) and payload and all(isinstance(m, BaseMessage) for m in payload):
+        head, *rest = payload
+        if isinstance(head, SystemMessage):
+            patched = head.model_copy(update={"content": f"{_NO_THINK}\n{head.content}"})
+            return [patched, *rest]
+        return [SystemMessage(content=_NO_THINK), *payload]
+    return payload  # prompt values / dicts: pass through untouched
 
 
 def _openai_chat(model: str, temperature: float, max_tokens: int, reasoning: bool):
@@ -48,7 +72,7 @@ def _openai_chat(model: str, temperature: float, max_tokens: int, reasoning: boo
 def _qwen_chat(temperature: float, max_tokens: int):
     if not config.HF_TOKEN:
         return None
-    return ChatOpenAI(
+    llm = ChatOpenAI(
         model=config.RAG_LLM_MODEL,
         base_url=config.HF_ROUTER_BASE_URL,
         api_key=config.HF_TOKEN,
@@ -56,6 +80,10 @@ def _qwen_chat(temperature: float, max_tokens: int):
         max_tokens=max_tokens,
         extra_body={"chat_template_kwargs": {"enable_thinking": False}},
     )
+    # Belt and braces: the kwarg above is the documented switch, _NO_THINK is the
+    # one this router actually honors. Wrapped here so only the Qwen branch of a
+    # fallback chain is affected — GPT-5 never sees the token.
+    return RunnableLambda(_inject_no_think) | llm
 
 
 def _chain(primary, backups, err: str) -> Runnable:
@@ -92,7 +120,7 @@ def get_openai_chat_llm(temperature: float = 0.7, max_tokens: int = 2048,
     return llm
 
 
-def get_qwen_chat_llm(temperature: float = 0.7, max_tokens: int = 2048) -> ChatOpenAI:
+def get_qwen_chat_llm(temperature: float = 0.7, max_tokens: int = 2048) -> Runnable:
     """Single Qwen chat model, no fallback (forced-provider data generation)."""
     llm = _qwen_chat(temperature, max_tokens)
     if llm is None:
@@ -101,6 +129,18 @@ def get_qwen_chat_llm(temperature: float = 0.7, max_tokens: int = 2048) -> ChatO
 
 
 def get_vision_client() -> OpenAI:
+    """Captioning client for config.VISION_PROVIDER ("openai" | "gemini").
+
+    Gemini is reached through its OpenAI-compatible endpoint, so both providers
+    use the same call shape in ingestion/captioning.py.
+    """
+    if config.VISION_PROVIDER == "openai":
+        if not config.OPENAI_API_KEY:
+            raise RuntimeError(
+                "OPENAI_API_KEY missing from .env — required for OpenAI figure captioning. "
+                "Add it and re-run; captioning is resume-safe."
+            )
+        return OpenAI(api_key=config.OPENAI_API_KEY)
     if not config.GEMINI_API_KEY:
         raise RuntimeError(
             "GEMINI_API_KEY missing from .env — required for Gemini Flash figure captioning. "

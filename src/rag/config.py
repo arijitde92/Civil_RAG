@@ -41,9 +41,23 @@ OPENAI_INFERENCE_MODEL = os.getenv("OPENAI_INFERENCE_MODEL", "gpt-5")  # inferen
 #   primary OpenAI gpt-4.1-mini, backup Qwen3-32B.
 DATASET_GEN_MODEL = os.getenv("DATASET_GEN_MODEL", "gpt-4.1-mini")
 
-# Vision captioning: Gemini Flash through Gemini's OpenAI-compatible endpoint.
-VISION_MODEL = os.getenv("VISION_MODEL", "gemini-2.5-flash")
+# Vision captioning. Gemini Flash was the original choice, but its free tier caps
+# vision calls at 20 requests/DAY *per model* (every Flash variant has its own
+# bucket), which cannot caption a 183-crop corpus — a full run would take ~9 days.
+# Switched to OpenAI vision, whose key is already on a paid tier. Set
+# VISION_PROVIDER=gemini to switch back once Gemini billing is enabled.
+VISION_PROVIDER = os.getenv("VISION_PROVIDER", "openai")  # "openai" | "gemini"
+OPENAI_VISION_MODEL = os.getenv("OPENAI_VISION_MODEL", "gpt-4.1-mini")
+GEMINI_VISION_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-flash-latest")
+VISION_MODEL = os.getenv(
+    "VISION_MODEL",
+    OPENAI_VISION_MODEL if VISION_PROVIDER == "openai" else GEMINI_VISION_MODEL,
+)
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+# Captioning pace. Gemini's free tier needs 5; OpenAI's paid tier tolerates far
+# more, so the run is latency-bound rather than quota-bound.
+VISION_RPM = int(os.getenv("VISION_RPM", "60" if VISION_PROVIDER == "openai" else "5"))
+VISION_MAX_RETRIES = int(os.getenv("VISION_MAX_RETRIES", "5"))
 # Independent judge for Ragas (avoid the generator grading its own answers).
 EVAL_JUDGE_MODEL = os.getenv("EVAL_JUDGE_MODEL", "gpt-4.1-mini")
 
@@ -66,7 +80,11 @@ DOC_ROUTING: dict[str, dict] = {
     },
     "PMGSY-III-guidelines_HINDI_image-only-scan.pdf": {
         "path": "ppstructure", "language": "hi",
-        "rec_model": "devanagari_PP-OCRv3_mobile_rec",
+        # v3 recognizes Devanagari but emits almost no word spaces (space ratio
+        # 0.011), which collapses each line into a single ICU-FTS token and
+        # breaks Hindi keyword search. v5 measured 0.172 on the same page with
+        # far better matras (ग्रामीण vs यामीण). See HANDOFF execution log.
+        "rec_model": "devanagari_PP-OCRv5_mobile_rec",
         "title": "PMGSY-III Guidelines (Hindi)",
     },
     "RHB-BSR-2024_schedule-of-rates_EN.pdf": {
@@ -87,7 +105,7 @@ STANDALONE_IMAGES: dict[str, dict] = {
     },
     "hindi-scan_RajasthanPWD-tender-page1.jpg": {
         "language": "hi", "caption_only": False,
-        "rec_model": "devanagari_PP-OCRv3_mobile_rec",
+        "rec_model": "devanagari_PP-OCRv5_mobile_rec",  # see DOC_ROUTING note
         "title": "Rajasthan PWD Tender Notice (Hindi scan)",
     },
 }
@@ -111,7 +129,17 @@ CONF_W_RERANK, CONF_W_EMBED, CONF_W_META = 0.6, 0.3, 0.1
 HINDI_VECTOR_ONLY = False
 
 # --- Guardrails --------------------------------------------------------------
-INTENT_CONF_THRESHOLD = 0.65  # below -> fail open to "related"
+# Below this the gate fails open to "related". Only meaningful relative to a
+# given model's score scale, so RE-DERIVE IT AFTER ANY RETRAIN — do not carry a
+# value over. All three tried values are measured in HANDOFF.md session 4:
+#   0.90 / 0.65 -> gate fully inert (off-topic scores only ~0.51, so it always
+#                  fails open); 0.50 -> fires, at a cost of 5/52 golden in-scope
+#                  questions falsely refused, all Hinglish.
+# 0.50 cannot be tuned better: in-scope Hinglish (0.501-0.514) and genuine
+# off-topic (0.509-0.514) overlap, so no threshold separates them. Injection
+# refusal is independent of this — it fires from the rule layer in
+# guards/intent.py before any score is read.
+INTENT_CONF_THRESHOLD = 0.90  # below -> fail open to "related"
 INJECTION_THRESHOLD = 0.50    # injection at/above -> refuse regardless
 MAX_QUERY_CHARS = 2000        # longer queries rejected as out of scope
 REFUSAL_MESSAGE = "Sorry, this request cannot be fulfilled as it is out of scope"

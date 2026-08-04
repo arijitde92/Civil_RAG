@@ -7,7 +7,10 @@ cd "$(dirname "$0")/.."
 # Fetch PP-Structure models from the HuggingFace mirror and skip the slow
 # connectivity probe (it can stall for many minutes on some networks).
 export PADDLE_PDX_MODEL_SOURCE="${PADDLE_PDX_MODEL_SOURCE:-huggingface}"
-export PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
+# Connectivity probe left enabled (set to True to skip it). It stalled for many
+# minutes on the original build machine; if fetching hangs before the first
+# page, that probe is the first thing to suspect.
+export PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK="${PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:-False}"
 if ! ldconfig -p 2>/dev/null | grep -q 'libgomp\.so\.1'; then
   TORCH_GOMP="$(ls .venv/lib/python3*/site-packages/torch/lib/libgomp.so.1 2>/dev/null | head -1 || true)"
   if [ -n "${TORCH_GOMP}" ]; then

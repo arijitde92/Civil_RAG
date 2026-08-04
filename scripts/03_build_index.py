@@ -56,7 +56,14 @@ def main() -> None:
             logging.info("Added %d figure-caption chunks", len(captions))
             records.extend(captions)
         except RuntimeError as exc:
-            logging.warning("Captioning unavailable: %s — continuing without captions", exc)
+            # Do NOT silently continue: an index built without figure captions
+            # looks identical to a good one (smoke tests still pass) but has no
+            # figure content at all. Make the operator choose explicitly.
+            raise SystemExit(
+                f"Captioning failed: {exc}\n"
+                "Fix the cause and rerun (captions cache, so it resumes), or pass "
+                "--skip-captions to build a deliberately caption-less index."
+            ) from exc
 
     seen, unique = set(), []
     for rec in records:
