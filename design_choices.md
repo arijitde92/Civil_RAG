@@ -232,7 +232,68 @@ than the bi-encoder used for recall — but far too slow to run over the whole
 index, which is exactly why it sits in stage 2.
 
 Its score is also the heaviest term (0.6) in the retrieval-confidence blend that
-decides whether to answer, rewrite and retry, or give up.
+decides whether to answer, rewrite and retry, or give up — detailed next.
+
+---
+
+## Confidence scoring — reranker + embedding + metadata blend
+
+A single trust signal, computed once per retrieval and used twice: first to
+**gate** ("is this worth answering from, or should the query be rewritten and
+retried?"), then to **badge** the final answer 🟢 High / 🟡 Medium / 🔴 Low. One
+number, two consumers — the gate fires mid-graph, the badge is read at
+`finalize` once generation and verification have already happened.
+
+No single signal was trusted alone:
+
+- **Reranker score** (weight 0.6) is the dominant term because the cross-encoder
+  sees query and passage together and is the most accurate relevance judge in
+  the pipeline (see the retrieval section above). Averaged over the **top 3**
+  chunks, not just the top 1, so one lucky high-scoring outlier can't carry a
+  weak retrieval.
+- **Embedding similarity** (weight 0.3) is the **max** cosine similarity across
+  all returned chunks — a cheap secondary check that at least one chunk is
+  genuinely close in embedding space, independent of what the reranker thinks.
+- **Metadata consistency** (weight 0.1) is the fraction of chunks coming from
+  the single most common source document. Chunks scattered across many unrelated
+  documents is itself a weak-retrieval signal, even when individual scores look
+  fine — it's the smallest weight because it's the noisiest signal, but it
+  catches cases the other two miss.
+
+```mermaid
+flowchart TD
+    CHUNKS["Reranked chunks<br/>top-6 from search.py"] --> A["top-3 rerank_score, averaged<br/>weight 0.6"]
+    CHUNKS --> B["max cosine_sim across all chunks<br/>weight 0.3"]
+    CHUNKS --> C["most-common doc_name count / len(chunks)<br/>weight 0.1"]
+
+    A --> SUM["retrieval_confidence =<br/>0.6·A + 0.3·B + 0.1·C"]
+    B --> SUM
+    C --> SUM
+
+    SUM --> GATE{"route_confidence<br/>(after retrieve_node)"}
+    GATE -->|"< CONF_LOW 0.45<br/>AND attempt 1 of 2"| REWRITE["rewrite node<br/>LLM query expansion, retry retrieve"]
+    GATE -->|"else"| GEN["generate node"]
+
+    SUM --> BADGE{"finalize:<br/>badge from same score"}
+    BADGE -->|">= CONF_HIGH 0.70"| HIGH["🟢 High"]
+    BADGE -->|"< CONF_LOW 0.45"| LOW["🔴 Low"]
+    BADGE -->|otherwise| MED["🟡 Medium"]
+```
+
+Two thresholds carve the score into three zones — `CONF_LOW = 0.45` and
+`CONF_HIGH = 0.70` — with a gap between them so "Medium" is a real middle
+ground, not just the complement of a single cutoff. The gate only looks at
+`CONF_LOW`: dropping below it triggers the query-rewrite retry in
+[`nodes.py`](src/rag/graph/nodes.py) (capped at `MAX_RETRIEVAL_ATTEMPTS = 2`, so
+a second consecutive low score is accepted rather than looping). The badge
+shown to the user is computed from the **same underlying score** at
+`finalize`, so a Low badge always means the gate either retried once and still
+came back weak, or ran out of retries — the user sees the same signal the graph
+already acted on, not a separately-tuned display metric.
+
+The implementation is deliberately small — [`confidence.py`](src/rag/retrieval/confidence.py)
+is 13 lines — because the weights and thresholds are the actual design
+decision, not the arithmetic.
 
 ---
 
