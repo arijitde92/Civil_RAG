@@ -5,7 +5,7 @@ of rates — **in English, Hindi, Hinglish, or a mix of all three** — and get 
 answer in the language you asked, grounded in the source documents, with a
 page-level citation on every claim.
 
-The corpus is deliberately awkward: six real documents spanning born-digital
+The corpus consists of six real documents spanning born-digital
 PDFs, image-only scans, a Hindi scan, and 800+ pages of dense rate tables. The
 system parses all of it offline, indexes 4,973 chunks into a local hybrid vector
 store, and serves answers through a guardrailed LangGraph pipeline with a
@@ -18,7 +18,7 @@ store, and serves answers through a guardrailed LangGraph pipeline with a
 
 ## Demo
 
-<video src="https://github.com/arijitde92/Civil_RAG/raw/main/assets/Civil_RAG_Demo.mp4" controls muted playsinline width="100%"></video>
+https://github.com/user-attachments/assets/17b14f15-9078-4085-8ad7-dcd828d1b3d6
 
 ---
 
@@ -32,7 +32,7 @@ scan. The answer comes back in the language of the question:
 
 | You ask | You get |
 |---|---|
-| `What is the minimum grade of concrete as per IS 13920?` | English answer + `[doc, p. N]` |
+| `What is the minimum grade of concrete as per IS 13920?` | English answer |
 | `पीएमजीएसवाई-III में सड़कों के रखरखाव की क्या व्यवस्था है?` | Devanagari answer |
 | `IS 13920 ke hisaab se column mein confining reinforcement kahan lagti hai?` | Romanized Hindi answer |
 | `PMGSY-III योजना का approval किसने दिया है?` | Mixed-script answer |
