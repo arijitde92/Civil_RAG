@@ -13,6 +13,7 @@ Two ways to get this running:
 
 | Requirement | Notes |
 |---|---|
+| Ubuntu 24.04 OS | Developed in Ubuntu, not tested in Windows |
 | [uv](https://docs.astral.sh/uv/) | installs Python automatically; no manual venv |
 | ~10 GB free disk | models (~5 GB) + index + OCR intermediates |
 | NVIDIA GPU | optional for Path B, **strongly recommended** for Path A |
