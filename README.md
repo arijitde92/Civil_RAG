@@ -16,6 +16,12 @@ store, and serves answers through a guardrailed LangGraph pipeline with a
 
 ---
 
+## Demo
+
+<video src="https://github.com/arijitde92/Civil_RAG/raw/main/assets/Civil_RAG_Demo.mp4" controls muted playsinline width="100%"></video>
+
+---
+
 ## Features
 
 ### 🌏 Truly multilingual — not translated
