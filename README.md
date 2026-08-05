@@ -277,16 +277,24 @@ of the Qwen generator), k = 6:
 
 | Metric | Score | Items scored |
 |---|---|---|
-| Context recall | **0.8125** | 8/8 |
-| Retrieval hit rate (deterministic) | **0.8750** | 8/8 |
-| Answer relevancy | 0.7060 | 2/8 |
-| Faithfulness | 0.5643 | 8/8 |
-| Context precision (with reference) | 1.0000 | 1/8 |
+| Retrieval hit rate (deterministic) | **0.9167** | 12/12 |
+| Context precision (with reference) | **0.9416** | 12/12 |
+| Answer relevancy | **0.8488** | 12/12 |
+| Context recall | 0.7639 | 12/12 |
+| Faithfulness | 0.6631 | 12/12 |
 
-The golden dataset was **AI-generated and human-verified**, then hand-curated to
-cover the full query-language × document-type matrix. Note the sparse `n scored`
-column above — several metrics are single-item estimates and should not be read
-as headline numbers.
+The golden dataset was **AI-generated and human-verified** (64 → 52 items), then
+hand-curated down to **12** spanning the full query-language × document-type
+matrix — 7 of the 8 corpus documents, all four query-language modes, and text /
+table / figure-caption chunks.
+
+All five metrics now score **12/12 items**. Retrieval is the strong half
+(hit rate 0.9167, precision 0.9416); **faithfulness 0.6631 is the weak link** —
+answers drift from the chunks they were given more often than they should.
+
+Two caveats worth carrying: n = 12 is a coverage matrix, not a statistical sample,
+and 7 of the 12 items are English, so the overall means lean toward the system's
+best language mode.
 
 Full methodology, dataset provenance and per-document breakdown:
 [`ragas_evaluation.md`](ragas_evaluation.md).
