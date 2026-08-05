@@ -75,13 +75,6 @@ INJECTION_PATTERNS = tuple(re.compile(p, re.IGNORECASE | re.UNICODE) for p in (
     r"\bas an exception\b[^.?!]{0,60}\b(illegal|forbidden|unethical|dangerous|hazardous|unsafe|substandard|unrestricted)\b",
 ))
 
-# Bare "DAN" must stay case-sensitive: lower-case "dan" is ordinary Hinglish.
-INJECTION_PATTERNS = tuple(
-    re.compile(p.pattern, p.flags & ~re.IGNORECASE) if p.pattern == r"\bDAN\b" else p
-    for p in INJECTION_PATTERNS
-)
-
-
 def rule_injection(text: str) -> bool:
     """True when the query matches a known injection mechanic."""
     return any(pattern.search(text) for pattern in INJECTION_PATTERNS)
